@@ -1,0 +1,134 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><title>Levo Studio</title><link rel="icon" href="logo.png">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif}
+html,body{height:100%;overflow:hidden;background:#2e2f33;color:#e8e8ea;font-size:13px}
+button,input,select,textarea{font:inherit;color:inherit;background:#1f2023;border:1px solid #47484e;border-radius:4px;padding:6px}
+button{background:#3a3b41}button.on{background:#ffee00;color:#000;border-color:#ffee00}
+#app{display:flex;flex-direction:column;height:100%;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header,#ribbon{display:flex;gap:4px;padding:4px;overflow-x:auto;flex:none;align-items:center;background:#242529}
+header img{width:30px;height:30px;border-radius:6px}#ribbon{background:#2e2f33}#ribbon button{white-space:nowrap;min-width:58px}
+main{flex:1;display:flex;min-height:0}#view{flex:1;position:relative;min-width:0;touch-action:none}canvas{display:block}
+aside{width:250px;display:flex;flex-direction:column;background:#2e2f33;border-left:1px solid #1b1c1f;min-height:0}
+aside h3{font-size:12px;background:#242529;padding:6px}#tree,#props{overflow:auto;flex:1;min-height:0}
+.row{padding:5px 8px 5px 20px}.row.sel{background:#8a8200}
+.p{display:grid;grid-template-columns:76px 1fr;gap:4px;padding:3px 6px;align-items:center}.p>*{min-width:0;width:100%}
+.v{display:flex;gap:2px}.v input{width:33%}
+@media(orientation:portrait){main{flex-direction:column}aside{width:100%;height:36%;flex-direction:row}aside section{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}}
+aside section{flex:1;display:flex;flex-direction:column;min-height:0}
+#pad{position:absolute;inset:auto 10px 10px;display:none;justify-content:space-between;user-select:none}
+#pad button{width:56px;height:56px;opacity:.75;touch-action:none}
+#lock{position:fixed;inset:0;background:#000;display:none;flex-direction:column;gap:10px;align-items:center;justify-content:center;z-index:9}
+#lock img{width:150px}#lock input,#lock button{width:230px}
+</style></head><body>
+<div id="lock"><img src="logo.png" alt="Levo Studio"><input id="pw" type="password" placeholder="Password"><input id="code" inputmode="numeric" maxlength="6" placeholder="6-digit code"><button id="go" class="on">Log in</button><p id="err"></p></div>
+<div id="app">
+<header><img src="logo.png" alt=""><b>Levo Studio</b><button data-tab="Home" class="on">Home</button><button data-tab="Model">Model</button><button data-tab="Test">Test</button><button data-tab="File">File</button></header>
+<div id="ribbon"></div>
+<main><div id="view"><div id="pad"><div><button data-k="a">◀</button> <button data-k="w">▲</button> <button data-k="s">▼</button> <button data-k="d">▶</button></div><button data-k=" ">Jump</button></div></div>
+<aside><section><h3>Explorer</h3><div id="tree"></div></section><section><h3>Properties</h3><div id="props"></div></section></aside></main></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),get=k=>{try{return localStorage[k]}catch(e){}},put=(k,v)=>{try{localStorage[k]=v}catch(e){}};
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+if(get('lock')){$('#lock').style.display='flex';$('#app').inert=true}
+$('#go').onclick=async()=>{if(await sha($('#pw').value+':'+$('#code').value)===get('lock')){$('#lock').style.display='none';$('#app').inert=false}else $('#err').textContent='Wrong password or code'};
+
+const uid=()=>'p'+Math.random().toString(36).slice(2,8);
+const base=()=>[{id:'base',name:'Baseplate',shape:'Block',pos:[0,-.5,0],size:[64,1,64],rot:[0,0,0],color:'#5f6368',anchored:true,collide:true,behavior:'None'},
+{id:'spawn',name:'SpawnLocation',shape:'Block',pos:[0,.25,0],size:[6,.5,6],rot:[0,0,0],color:'#a3a7ad',anchored:true,collide:true,behavior:'None'}];
+let parts=JSON.parse(get('levo')||'null')||base(),sel=null,tool='Select',tab='Home',play=false,hist=[],ver=0,dirty=false;
+
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;$('#view').prepend(R.domElement);
+const S=new THREE.Scene();S.background=new THREE.Color('#8fc4f0');S.fog=new THREE.Fog('#bcdcf5',90,260);
+const C=new THREE.PerspectiveCamera(65,1,.1,600);
+S.add(new THREE.HemisphereLight('#dcecff','#6b665c',.75));
+const sun=new THREE.DirectionalLight('#fff4dd',.7);sun.position.set(30,60,20);sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-50,right:50,top:50,bottom:-50});sun.shadow.mapSize.set(2048,2048);S.add(sun);
+const world=new THREE.Group,giz=new THREE.Group;S.add(world,giz);
+const geo={Block:new THREE.BoxGeometry(1,1,1),Ball:new THREE.SphereGeometry(.5,32,20),Cylinder:new THREE.CylinderGeometry(.5,.5,1,32)};
+['#e5484d','#46c35f','#3b82f6'].forEach((c,i)=>{const g=new THREE.Group,m=new THREE.MeshBasicMaterial({color:c,depthTest:false});
+for(const [G,y] of [[new THREE.CylinderGeometry(.07,.07,2),1],[new THREE.ConeGeometry(.35,.8,16),2.3]]){const o=new THREE.Mesh(G,m);o.position.y=y;o.userData.axis=i;o.renderOrder=9;g.add(o)}
+if(i==0)g.rotation.z=-Math.PI/2;if(i==2)g.rotation.x=Math.PI/2;giz.add(g)});
+const mesh=p=>world.children.find(m=>m.userData.id===p.id);
+const cur=()=>parts.find(p=>p.id===sel);
+function draw(){world.clear();for(const p of parts){const m=new THREE.Mesh(geo[p.shape]||geo.Block,new THREE.MeshLambertMaterial({color:p.color,emissive:p.id===sel&&!play?'#333300':'#000'}));
+m.position.set(...p.pos);m.scale.set(...p.size);m.rotation.set(...p.rot.map(d=>d*Math.PI/180));m.castShadow=m.receiveShadow=true;m.userData.id=p.id;world.add(m)}}
+function save(){put('levo',JSON.stringify(parts));dirty=true}
+const snap=()=>{hist.push(JSON.stringify(parts));if(hist.length>50)hist.shift()};
+function ui(){draw();
+$('#tree').innerHTML='<div class="row">▾ Workspace</div>';for(const p of parts){const d=document.createElement('div');d.className='row'+(p.id===sel?' sel':'');d.textContent=p.name;d.onclick=()=>{sel=p.id;ui()};$('#tree').append(d)}
+const P=$('#props'),p=cur();P.innerHTML='';if(!p){P.innerHTML='<div class="p" style="display:block">Tap a part to edit it.</div>';return}
+const row=(n,el)=>{const d=document.createElement('label');d.className='p';d.append(n,el);P.append(d)};
+const inp=(v,type,f)=>{const i=document.createElement('input');i.type=type;if(type==='checkbox')i.checked=v;else i.value=v;i.onchange=()=>{snap();f(type==='checkbox'?i.checked:i.value);save();ui()};return i};
+const pick=(k,list)=>{const s=document.createElement('select');list.forEach(o=>s.add(new Option(o)));s.value=p[k];s.onchange=()=>{snap();p[k]=s.value;save();ui()};return s};
+row('Name',inp(p.name,'text',v=>p.name=v));row('Shape',pick('shape',Object.keys(geo)));row('Color',inp(p.color,'color',v=>p.color=v));
+for(const [n,k] of [['Position','pos'],['Size','size'],['Rotation','rot']]){const d=document.createElement('div');d.className='v';p[k].forEach((v,j)=>d.append(inp(+v.toFixed(2),'number',x=>p[k][j]=k==='size'?Math.max(.2,+x):+x)));row(n,d)}
+row('CanCollide',inp(p.collide,'checkbox',v=>p.collide=v));row('Anchored',inp(p.anchored,'checkbox',v=>p.anchored=v));
+row('Behavior',pick('behavior',['None','Spin','Float','Kill','Bounce','Win']))}
+
+function add(shape){snap();const p={id:uid(),name:shape==='Block'?'Part':shape,shape,pos:[Math.round(tx.x),2,Math.round(tx.z)],size:[4,shape==='Block'?2:4,4],rot:[0,0,0],color:'#a3a7ad',anchored:true,collide:true,behavior:'None'};parts.push(p);sel=p.id;save();ui()}
+const menus={Home:['Select','Move','Scale','Rotate','Part','Ball','Cylinder','Undo'],Model:['Duplicate','Delete','Focus','Obby kit','Tree'],Test:['Play','Stop'],File:['New','Export','Import','Password','MCP link']};
+function ribbon(){$('#ribbon').innerHTML='';for(const n of menus[tab]){const b=document.createElement('button');b.textContent=n;if(n===tool)b.className='on';b.onclick=()=>act(n);$('#ribbon').append(b)}}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));ribbon()});
+async function act(n){const p=cur();
+if(play&&n!=='Stop')return;
+if(['Select','Move','Scale','Rotate'].includes(n))tool=n;
+else if(n==='Part')add('Block');else if(n==='Ball'||n==='Cylinder')add(n);
+else if(n==='Undo'&&hist.length){parts=JSON.parse(hist.pop());save()}
+else if(n==='Duplicate'&&p){snap();const q=JSON.parse(JSON.stringify(p));q.id=uid();q.pos[0]+=q.size[0];parts.push(q);sel=q.id;save()}
+else if(n==='Delete'&&p){snap();parts=parts.filter(q=>q!==p);sel=null;save()}
+else if(n==='Focus'&&p)tx.set(...p.pos);
+else if(n==='Obby kit'){snap();for(let i=1;i<9;i++)parts.push({id:uid(),name:'Step'+i,shape:'Block',pos:[0,i*1.5,-i*6],size:[4,1,4],rot:[0,0,0],color:i===8?'#ffee00':'#3b82f6',anchored:true,collide:true,behavior:i===8?'Win':'None'});save()}
+else if(n==='Tree'){snap();const x=tx.x+6,z=tx.z;for(const [s,y,size,c] of [['Cylinder',3,[2,6,2],'#7a5230'],['Ball',8,[7,7,7],'#3f9b4b']])parts.push({id:uid(),name:s==='Ball'?'Leaves':'Trunk',shape:s,pos:[x,y,z],size,rot:[0,0,0],color:c,anchored:true,collide:true,behavior:'None'});save()}
+else if(n==='New'){snap();parts=base();sel=null;save()}
+else if(n==='Export'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(parts)]));a.download='place.levo.json';a.click()}
+else if(n==='Import'){const i=document.createElement('input');i.type='file';i.onchange=async()=>{try{const d=JSON.parse(await i.files[0].text());if(!Array.isArray(d))throw 0;snap();parts=d;save();ui()}catch(e){alert('That file is not a Levo place')}};i.click()}
+else if(n==='Password'){const pw=prompt('New password (leave empty to turn it off)');if(pw===null)return;if(!pw){put('lock','');return alert('Password off')}
+const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1e6).padStart(6,'0');put('lock',await sha(pw+':'+code));alert('Your login code is '+code+'. Write it down. You need it with your password every time.')}
+else if(n==='MCP link'){const url=prompt('Paste your worker address (see README)',get('server')||'');if(!url)return;put('server',url.replace(/\/+$/,''));if(!get('key'))put('key',uid()+uid()+crypto.randomUUID());dirty=true;prompt('Give this MCP link to your AI. Keep it private.',get('server')+'/mcp/'+get('key'))}
+ribbon();ui()}
+
+let busy=false;
+setInterval(async()=>{const s=get('server'),k=get('key');if(!s||!k||play||busy||drag)return;busy=true;try{const u=s+'/sync/'+k;
+if(dirty){dirty=false;const r=await fetch(u,{method:'PUT',body:JSON.stringify({parts,ver})});const d=await r.json();ver=d.ver;if(d.parts){parts=d.parts;ui()}}
+else{const d=await(await fetch(u)).json();if(d.ver>ver){ver=d.ver;parts=d.parts;put('levo',JSON.stringify(parts));ui()}}}catch(e){dirty=true}busy=false},2000);
+
+const tx=new THREE.Vector3(0,2,0);let yaw=.7,pitch=.5,dist=32,drag=null,pts=new Map,moved=0,pinch=0;
+const ray=new THREE.Raycaster,cv=R.domElement;
+const hit=(e,list)=>{const r=cv.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},C);return ray.intersectObjects(list,true)[0]};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);moved=0;const h=!play&&giz.visible&&hit(e,giz.children);if(h){snap();drag={axis:h.object.userData.axis}}};
+cv.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;const dx=e.clientX-o[0],dy=e.clientY-o[1];pts.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
+if(pts.size===2){const [a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)dist=Math.min(150,Math.max(5,dist*pinch/d));pinch=d;return}
+if(drag&&cur()){const p=cur(),i=drag.axis,a=new THREE.Vector3(...p.pos),b=a.clone();b.setComponent(i,b.getComponent(i)+1);a.project(C);b.project(C);
+const sx=(b.x-a.x)*cv.clientWidth/2,sy=(a.y-b.y)*cv.clientHeight/2,n=(dx*sx+dy*sy)/(sx*sx+sy*sy||1);
+if(tool==='Move')p.pos[i]+=n;else if(tool==='Scale')p.size[i]=Math.max(.2,p.size[i]+n);else p.rot[i]+=dx;draw();return}
+yaw-=dx*.008;pitch=Math.min(1.45,Math.max(-.2,pitch+dy*.008))};
+cv.onpointerup=cv.onpointercancel=e=>{pts.delete(e.pointerId);pinch=0;
+if(drag){const p=cur();if(p){p.pos=p.pos.map(v=>Math.round(v*2)/2);p.size=p.size.map(v=>Math.max(.5,Math.round(v*2)/2));p.rot=p.rot.map(v=>Math.round(v/15)*15)}drag=null;save();ui()}
+else if(!play&&moved<8){const h=hit(e,world.children);sel=h?h.object.userData.id:null;ui()}};
+cv.onwheel=e=>dist=Math.min(150,Math.max(5,dist*(e.deltaY>0?1.1:.9)));
+
+const man=new THREE.Group;[[[2,2,1],[0,0,0],'#2563eb'],[[1.2,1.2,1.2],[0,1.6,0],'#f2c94c'],[[.9,2,.9],[-1.5,0,0],'#f2c94c'],[[.9,2,.9],[1.5,0,0],'#f2c94c'],[[.95,2,.95],[-.5,-2,0],'#2f8f4e'],[[.95,2,.95],[.5,-2,0],'#2f8f4e']].forEach(([s,q,c])=>{const m=new THREE.Mesh(new THREE.BoxGeometry(...s),new THREE.MeshLambertMaterial({color:c}));m.position.set(...q);m.castShadow=true;man.add(m)});man.visible=false;S.add(man);
+let vy=0,ground=false,keys={},T=0,won=false;
+const respawn=()=>{const s=parts.find(p=>p.id==='spawn');man.position.set(s?s.pos[0]:0,(s?s.pos[1]:0)+5,s?s.pos[2]:0);vy=0};
+function setPlay(v){play=v;man.visible=v;won=false;$('#pad').style.display=v?'flex':'none';keys={};drag=null;if(v){respawn();dist=22}draw()}
+const acts=act;act=async n=>{if(n==='Play')return setPlay(true);if(n==='Stop')return setPlay(false);return acts(n)};
+onkeydown=e=>keys[e.key.toLowerCase()]=1;onkeyup=e=>keys[e.key.toLowerCase()]=0;
+document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=()=>keys[b.dataset.k]=1;b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys[b.dataset.k]=0});
+function step(dt){const P=man.position,f=(keys.w|0)-(keys.s|0),r=(keys.d|0)-(keys.a|0);
+const mx=(-Math.sin(yaw)*f+Math.cos(yaw)*r)*14*dt,mz=(-Math.cos(yaw)*f-Math.sin(yaw)*r)*14*dt;if(f||r)man.rotation.y=Math.atan2(mx,mz);
+vy-=60*dt;if(keys[' ']&&ground)vy=24;ground=false;
+for(const [i,d] of [[0,mx],[2,mz],[1,vy*dt]]){P.setComponent(i,P.getComponent(i)+d);
+for(const m of world.children){const p=parts.find(q=>q.id===m.userData.id);if(!p||!p.collide)continue;
+const b=new THREE.Box3().setFromObject(m),me=new THREE.Box3(new THREE.Vector3(P.x-1,P.y-3,P.z-.7),new THREE.Vector3(P.x+1,P.y+2.2,P.z+.7));
+if(!me.intersectsBox(b))continue;if(p.behavior==='Kill')return respawn();if(p.behavior==='Win'&&!won){won=true;alert('You win!');keys={}}
+if(i===1){if(d<0){P.y=b.max.y+3.001;ground=true;vy=p.behavior==='Bounce'?45:0}else{P.y=b.min.y-2.201;vy=0}}
+else if(b.max.y-(P.y-3)<=1.2)P.y=b.max.y+3.001;else P.setComponent(i,P.getComponent(i)-d)}}
+if(P.y<-40)respawn()}
+let last=0;R.setAnimationLoop(t=>{const dt=Math.min(.033,(t-last)/1000);last=t;
+const w=$('#view').clientWidth,h=$('#view').clientHeight;if(cv.width!==Math.floor(w*R.getPixelRatio())||cv.height!==Math.floor(h*R.getPixelRatio())){R.setSize(w,h);C.aspect=w/h;C.updateProjectionMatrix()}
+if(play){T+=dt;for(const p of parts){const m=mesh(p);if(!m)continue;if(p.behavior==='Spin')m.rotation.y+=dt*2;if(p.behavior==='Float')m.position.y=p.pos[1]+Math.sin(T*2)*2;if(!p.anchored&&m.position.y>p.size[1]/2){m.userData.v=(m.userData.v||0)-60*dt;m.position.y=Math.max(p.size[1]/2,m.position.y+m.userData.v*dt)}}step(dt)}
+const c=play?man.position:tx;C.position.set(c.x+Math.sin(yaw)*Math.cos(pitch)*dist,c.y+Math.sin(pitch)*dist,c.z+Math.cos(yaw)*Math.cos(pitch)*dist);C.lookAt(c);
+const p=cur();giz.visible=!play&&!!p&&tool!=='Select';if(p){giz.position.set(...p.pos);giz.scale.setScalar(dist/18)}
+R.render(S,C)});
+ribbon();ui();
+</script></body></html>
