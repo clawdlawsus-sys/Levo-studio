@@ -33,16 +33,94 @@ jobs:
           cd app
           grep -rlI 'IMO Studio' src crates tools | xargs -r sed -i 's/IMO Studio/Levo Studio/g'
           grep -rlI 'id\.nathan\.imostudiotouch' src crates tools | xargs -r sed -i 's/id\.nathan\.imostudiotouch/io.levo.studio/g'
-          LOGO=$(ls ../mine/logo.png ../mine/1000004388.png 2>/dev/null | head -n 1)
+          LOGO=$(ls ../mine/1000004410.png ../mine/logo.png ../mine/1000004388.png 2>/dev/null | head -n 1)
           if [ -z "$LOGO" ]; then echo "Upload logo.png to your repository first"; exit 1; fi
           for s in 48 64 128 256; do convert "$LOGO" -resize ${s}x${s}! assets/icons/rustudio-$s.png; done
           convert "$LOGO" -resize 512x512! assets/imo/mobile.webp
+      - name: Add password screen and API publishing
+        run: |
+          cd app
+          cat > tools/android/java/io/github/rippelz/rustudio/LockActivity.java <<'JAVA'
+          package io.github.rippelz.rustudio;
+          import android.app.*; import android.content.*; import android.net.Uri; import android.os.Bundle;
+          import android.text.InputType; import android.view.Gravity; import android.widget.*;
+          import java.io.*; import java.net.*; import java.security.*;
+          public class LockActivity extends Activity {
+            SharedPreferences p; LinearLayout v; EditText uni, place, key;
+            public void onCreate(Bundle b){ super.onCreate(b); p=getSharedPreferences("levo",0); home(); }
+            void home(){ page("Levo Studio");
+              if(p.getString("h",null)!=null){ final String n=p.getString("n",null); EditText who=n==null?null:text("Account name"), pw=box("Levo password",true), code=box("6-digit code",false);
+                button("Log in",()->{ if((n==null||who.getText().toString().trim().equalsIgnoreCase(n))&&hash(pw.getText()+":"+code.getText()).equals(p.getString("h",""))){ if(n!=null)say("Welcome, "+n); open(); } else say("Wrong name, password or code"); });
+              } else if(p.getBoolean("skip",false)){ button("Open studio",this::open); button("Create an account",()->{p.edit().remove("skip").apply(); home();});
+              } else { EditText who=text("Choose an account name"), pw=box("Make a new password (NOT your Roblox one)",true);
+                button("Create Levo account",()->{ if(who.getText().toString().trim().isEmpty()||pw.length()<4){say("Add a name and 4 or more characters");return;}
+                  String c=String.format(java.util.Locale.US,"%06d",new SecureRandom().nextInt(1000000));
+                  p.edit().putString("n",who.getText().toString().trim()).putString("h",hash(pw.getText()+":"+c)).apply();
+                  new AlertDialog.Builder(this).setTitle("Your code: "+c).setMessage("Write it down. You need it every time you log in.").setCancelable(false).setPositiveButton("I saved it",(d,w)->home()).show(); });
+                button("Skip account",()->{p.edit().putBoolean("skip",true).apply(); open();}); }
+              button("Publish with API key",()->{ if(p.getString("h",null)!=null) say("This uses your own key; nothing is saved"); publish(); }); }
+            void publish(){ page("Publish to Roblox"); uni=box("Universe ID",false); place=box("Place ID",false); key=box("Open Cloud API key",true);
+              button("Choose .rbxl file and publish",()->startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*"),7));
+              button("Back",this::home); }
+            protected void onActivityResult(int q,int r,Intent d){ if(q!=7||r!=RESULT_OK||d==null||key==null)return;
+              final Uri f=d.getData(); final String u=uni.getText().toString().trim(), pl=place.getText().toString().trim(), k=key.getText().toString().trim();
+              say("Uploading...");
+              new Thread(()->{ String msg; try{ ByteArrayOutputStream o=new ByteArrayOutputStream(); try(InputStream in=getContentResolver().openInputStream(f)){ byte[] buf=new byte[65536]; int n; while((n=in.read(buf))>0)o.write(buf,0,n); }
+                  byte[] data=o.toByteArray(); boolean xml=data.length>8&&data[7]!='!';
+                  HttpURLConnection c=(HttpURLConnection)new URL("https://apis.roblox.com/universes/v1/"+Long.parseLong(u)+"/places/"+Long.parseLong(pl)+"/versions?versionType=Published").openConnection();
+                  c.setRequestMethod("POST"); c.setDoOutput(true); c.setRequestProperty("x-api-key",k); c.setRequestProperty("Content-Type",xml?"application/xml":"application/octet-stream");
+                  try(OutputStream out=c.getOutputStream()){out.write(data);}
+                  int code=c.getResponseCode(); msg=code==200?"Published!":"Roblox said error "+code;
+                }catch(Exception e){msg="Upload failed: "+e.getMessage();}
+                final String m=msg; runOnUiThread(()->say(m)); }).start(); }
+            void open(){ startActivity(new Intent(this,LaunchActivity.class)); finish(); }
+            void page(String t){ v=new LinearLayout(this); v.setOrientation(1); v.setGravity(Gravity.CENTER); v.setPadding(60,60,60,60); v.setBackgroundColor(0xff000000);
+              TextView h=new TextView(this); h.setText(t); h.setTextSize(28); h.setTextColor(0xffffee00); h.setGravity(Gravity.CENTER); ImageView logo=new ImageView(this); logo.setImageResource(getApplicationInfo().icon); v.addView(logo,280,280); v.addView(h);
+              ScrollView s=new ScrollView(this); s.setFillViewport(true); s.setBackgroundColor(0xff000000); s.addView(v); setContentView(s); }
+            EditText box(String hint,boolean secret){ EditText e=new EditText(this); e.setHint(hint); e.setTextColor(-1); e.setHintTextColor(0xff999999); e.setSingleLine(true);
+              e.setInputType(secret?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_CLASS_NUMBER); v.addView(e); return e; }
+            EditText text(String hint){ EditText e=box(hint,false); e.setInputType(InputType.TYPE_CLASS_TEXT); return e; }
+            void button(String t,Runnable r){ Button b=new Button(this); b.setText(t); b.setOnClickListener(x->r.run()); android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable(); g.setColor(0xffffee00); g.setCornerRadius(40); b.setBackground(g); b.setTextColor(0xff000000); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.topMargin=24; v.addView(b,lp); }
+            void say(String m){ Toast.makeText(this,m,Toast.LENGTH_LONG).show(); }
+            static String hash(String s){ try{ return new java.math.BigInteger(1,MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"))).toString(16); }catch(Exception e){throw new RuntimeException(e);} }
+          }
+          JAVA
+          python3 - <<'PY'
+          import re
+          f='tools/android/AndroidManifest.xml'; m=open(f).read()
+          m,n=re.subn(r'\s*<intent-filter>\s*<action android:name="android.intent.action.MAIN" />.*?</intent-filter>','',m,count=1,flags=re.S)
+          assert n==1,'launcher not found'
+          new='<activity android:name="io.github.rippelz.rustudio.LockActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>\n        '
+          m=m.replace('<activity',new+'<activity',1); open(f,'w').write(m)
+          PY
+          grep -rliI 'rustudio remake' src crates tools | xargs -r sed -i 's/rustudio remake/IMO remake/Ig'
+          python3 - <<'PY'
+          import re,pathlib
+          total=0
+          for d in ('crates','src'):
+              for f in pathlib.Path(d).rglob('*theme*.rs'):
+                  t=f.read_text()
+                  n=0
+                  for pat,col in ((r'(\baccent:\s*Rgba::rgb\()[^)]*\)','255, 214, 0'),(r'(\bon_accent:\s*Rgba::rgb\()[^)]*\)','0, 0, 0'),
+                                  (r'(\bACCENT\b[^=\n]*=\s*Color32::from_rgb\()[^)]*\)','255, 214, 0'),(r'(\bON_ACCENT\b[^=\n]*=\s*Color32::from_rgb\()[^)]*\)','0, 0, 0')):
+                      t,k=re.subn(pat,lambda m:m.group(1)+col+')',t); n+=k
+                  if n: f.write_text(t); total+=n
+          print('accent colors changed:',total)
+          PY
+      - name: Load your signing key
+        env:
+          LEVO_KEY: ${{ secrets.LEVO_KEY }}
+        run: |
+          if [ -z "$LEVO_KEY" ]; then echo 'Add the LEVO_KEY secret first'; exit 1; fi
+          echo "$LEVO_KEY" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/levo.p12"
       - name: Build the app
         env:
           CARGO_PROFILE_RELEASE_ANDROID_LTO: 'false'
           CARGO_PROFILE_RELEASE_ANDROID_CODEGEN_UNITS: '32'
           CARGO_PROFILE_RELEASE_ANDROID_OPT_LEVEL: '2'
         run: |
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/levo.p12"
+          export ANDROID_VERSION_CODE=$((100000000 + GITHUB_RUN_NUMBER))
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           cd app
           bash tools/android/build-apk.sh --arm64
