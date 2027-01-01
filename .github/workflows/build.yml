@@ -33,7 +33,7 @@ jobs:
           cd app
           grep -rlI 'IMO Studio' src crates tools | xargs -r sed -i 's/IMO Studio/Levo Studio/g'
           grep -rlI 'id\.nathan\.imostudiotouch' src crates tools | xargs -r sed -i 's/id\.nathan\.imostudiotouch/io.levo.studio/g'
-          LOGO=$(ls ../mine/1000004410.png ../mine/logo.png ../mine/1000004388.png 2>/dev/null | head -n 1)
+          LOGO=""; for f in ../mine/Untitled120_20261231095855.png ../mine/1000004410.png ../mine/logo.png; do if [ -f "$f" ]; then LOGO="$f"; break; fi; done
           if [ -z "$LOGO" ]; then echo "Upload logo.png to your repository first"; exit 1; fi
           for s in 48 64 128 256; do convert "$LOGO" -resize ${s}x${s}! assets/icons/rustudio-$s.png; done
           convert "$LOGO" -resize 512x512! assets/imo/mobile.webp
@@ -47,7 +47,7 @@ jobs:
           import java.io.*; import java.net.*; import java.security.*;
           public class LockActivity extends Activity {
             SharedPreferences p; LinearLayout v; EditText uni, place, key;
-            public void onCreate(Bundle b){ super.onCreate(b); p=getSharedPreferences("levo",0); home(); }
+            public void onCreate(Bundle b){ super.onCreate(b); p=getSharedPreferences("levo",0); if(p.getString("h",null)!=null&&System.currentTimeMillis()-p.getLong("t",0)<43200000L){open(); return;} home(); }
             void home(){ page("Levo Studio");
               if(p.getString("h",null)!=null){ final String n=p.getString("n",null); EditText who=n==null?null:text("Account name"), pw=box("Levo password",true), code=box("6-digit code",false);
                 button("Log in",()->{ if((n==null||who.getText().toString().trim().equalsIgnoreCase(n))&&hash(pw.getText()+":"+code.getText()).equals(p.getString("h",""))){ if(n!=null)say("Welcome, "+n); open(); } else say("Wrong name, password or code"); });
@@ -73,7 +73,7 @@ jobs:
                   int code=c.getResponseCode(); msg=code==200?"Published!":"Roblox said error "+code;
                 }catch(Exception e){msg="Upload failed: "+e.getMessage();}
                 final String m=msg; runOnUiThread(()->say(m)); }).start(); }
-            void open(){ startActivity(new Intent(this,LaunchActivity.class)); finish(); }
+            void open(){ if(p.getString("h",null)!=null&&System.currentTimeMillis()-p.getLong("t",0)>=43200000L)p.edit().putLong("t",System.currentTimeMillis()).apply(); startActivity(new Intent(this,LaunchActivity.class)); finish(); }
             void page(String t){ v=new LinearLayout(this); v.setOrientation(1); v.setGravity(Gravity.CENTER); v.setPadding(60,60,60,60); v.setBackgroundColor(0xff000000);
               TextView h=new TextView(this); h.setText(t); h.setTextSize(28); h.setTextColor(0xffffee00); h.setGravity(Gravity.CENTER); ImageView logo=new ImageView(this); logo.setImageResource(getApplicationInfo().icon); v.addView(logo,280,280); v.addView(h);
               ScrollView s=new ScrollView(this); s.setFillViewport(true); s.setBackgroundColor(0xff000000); s.addView(v); setContentView(s); }
