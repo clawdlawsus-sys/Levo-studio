@@ -59,19 +59,10 @@ jobs:
                   p.edit().putString("n",who.getText().toString().trim()).putString("h",hash(pw.getText()+":"+c)).apply();
                   new AlertDialog.Builder(this).setTitle("Your code: "+c).setMessage("Write it down. You need it every time you log in.").setCancelable(false).setPositiveButton("I saved it",(d,w)->home()).show(); });
                 button("Skip account",()->{p.edit().putBoolean("skip",true).apply(); open();}); }
-              button("RL: Rules & Learning",this::rl);
               button("Publish with API key",()->{ if(p.getString("h",null)!=null) say("This uses your own key; nothing is saved"); publish(); }); }
-            void tools(){ page("Levo Tools"); button("Open studio",this::open);
-              String[][] team={{"Builder","You are the Builder. Make detailed multi-part models, each one a named Model inside Workspace/Builder. Do not edit scripts."},
-                {"Scripter","You are the Scripter. Write the game Luau scripts. Read what the Builder made before you use it. Do not move or delete models."},
-                {"Tester","You are the Tester. Play the game, read the Output, and list bugs in TeamNotes. Do not change anything else."}};
-              for(String[] t:team) button("Copy "+t[0]+" AI prompt",()->{ ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(t[0],
-                "You are on a team of AIs working in my Levo Studio place through its connector. First read TeamNotes in ReplicatedStorage (create it if missing) and add what you are about to do. "+t[1])); say("Copied"); });
-              button("RL: Rules & Learning",this::rl);
-              button("Publish with API key",this::publish);
-              if(p.getString("h",null)!=null) button("Log out",()->{p.edit().putBoolean("in",false).apply(); home();});
+            void tools(){ page("Levo Account"); button("Back to studio",this::finish); button("Publish with API key",this::publish);
+              if(p.getString("h",null)!=null) button("Log out (save your place first)",()->{p.edit().putBoolean("in",false).apply(); startActivity(new Intent(this,LockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));});
               else button("Create an account",()->{p.edit().remove("skip").apply(); home();}); }
-            void rl(){ page("Rules & Learning"); TextView t=new TextView(this); t.setTextColor(-1); t.setTextSize(16); t.setText("RULES\n\nLevo Studio is unofficial. It is not made or approved by Roblox, so signing in could put your account at risk. A spare account is safer.\n\nSigning in with a Quick Login code gives this app full access to that account. Only approve codes you made yourself.\n\nNever share your password, API key, AI link or Bearer code.\n\nFollow the Roblox rules in anything you publish.\n\nLEARNING\n\n1. Open or make a place. Explorer lists everything in it. Properties changes the selected item.\n\n2. Back up your place before big changes.\n\n3. Press Play to test.\n\n4. AI: open MCP Server, turn it on, allow editing, and add the https link as a custom connector. Keep Levo open.\n\n5. Publish: sign in with Roblox, or use Publish with API key.\n\nBuilt on IMO Studio and RuStudio (GPL-3.0)."); v.addView(t); button("Back",this::home); }
             void publish(){ page("Publish to Roblox"); uni=box("Universe ID",false); place=box("Place ID",false); key=box("Open Cloud API key",true);
               button("Choose .rbxl file and publish",()->startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*"),7));
               button("Back",this::home); }
@@ -104,7 +95,7 @@ jobs:
           f='tools/android/AndroidManifest.xml'; m=open(f).read()
           m,n=re.subn(r'\s*<intent-filter>\s*<action android:name="android.intent.action.MAIN" />.*?</intent-filter>','',m,count=1,flags=re.S)
           assert n==1,'launcher not found'
-          new='<activity android:name="io.github.rippelz.rustudio.LockActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>\n        <activity android:name="io.github.rippelz.rustudio.ToolsActivity" android:label="Levo Tools" android:taskAffinity="io.levo.tools" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>\n        '
+          new='<activity android:name="io.github.rippelz.rustudio.LockActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>\n        <activity android:name="io.github.rippelz.rustudio.ToolsActivity" android:label="Levo Account" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar"><intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="levo" /></intent-filter></activity>\n        '
           m=m.replace('<activity',new+'<activity',1); open(f,'w').write(m)
           PY
           grep -rliI 'rustudio remake' src crates tools | xargs -r sed -i 's/rustudio remake/IMO remake/Ig'
@@ -120,6 +111,61 @@ jobs:
                       t,k=re.subn(pat,lambda m:m.group(1)+col+')',t); n+=k
                   if n: f.write_text(t); total+=n
           print('accent colors changed:',total)
+          PY
+      - name: Add the Levo page to Studio Settings
+        run: |
+          cd app
+          python3 - <<'PY'
+          import pathlib
+          f=pathlib.Path('src/studio_settings.rs'); t=f.read_text()
+          def rep(a,b):
+              global t
+              assert a in t,a
+              t=t.replace(a,b,1)
+          rep('    pub open_import_studio_requested: bool,\n','    pub open_import_studio_requested: bool,\n    levo_open: bool,\n')
+          rep('        if self.confirm_reset {\n','        let levo_r = Rect::from_center_size(Pos2::new(import_r.max.x + 53.0, by), Vec2::new(90.0, 24.0));\n        if button(ui, levo_r, "levo_button", "Levo / RL") {\n            self.levo_open = true;\n        }\n        if self.levo_open {\n            self.levo_menu(ui.ctx());\n        }\n        if self.confirm_reset {\n')
+          menu = """    fn levo_menu(&mut self, ctx: &egui::Context) {
+                  egui::Modal::new(egui::Id::new("levo_menu")).show(ctx, |ui| {
+                      ui.set_width(320.0);
+                      egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                          ui.label(egui::RichText::new("Easy AI connect").strong());
+                          ui.label("1. Open MCP Server, turn it on, allow editing and copy the https link.\\n2. Tap below and add it as a custom connector.");
+                          if ui.button("Open Claude connectors").clicked() {
+                              crate::android_bridge::open_url("https://claude.ai/settings/connectors");
+                          }
+                          if ui.button("Account and API publishing").clicked() {
+                              crate::android_bridge::open_url("levo://tools");
+                          }
+                          ui.separator();
+                          ui.label(egui::RichText::new("Copy a dev tool or AI role").strong());
+                          for (name, text) in [
+                              ("Kill brick script", r#"script.Parent.Touched:Connect(function(h) local m=h.Parent:FindFirstChildOfClass("Humanoid") if m then m.Health=0 end end)"#),
+                              ("Speed pad script", r#"script.Parent.Touched:Connect(function(h) local m=h.Parent:FindFirstChildOfClass("Humanoid") if m then m.WalkSpeed=40 end end)"#),
+                              ("Spinner script", r#"while true do script.Parent.CFrame*=CFrame.Angles(0,0.05,0) task.wait() end"#),
+                              ("Coins leaderboard script", r#"game.Players.PlayerAdded:Connect(function(p) local f=Instance.new("Folder") f.Name="leaderstats" f.Parent=p local c=Instance.new("IntValue") c.Name="Coins" c.Parent=f end)"#),
+                              ("Builder AI prompt", "You are the Builder AI in my Levo place. Make detailed named models in Workspace. Do not edit scripts."),
+                              ("Scripter AI prompt", "You are the Scripter AI in my Levo place. Write the Luau scripts. Do not move or delete models."),
+                              ("Tester AI prompt", "You are the Tester AI in my Levo place. Play test, read Output and list the bugs. Change nothing."),
+                          ] {
+                              if ui.button(name).clicked() {
+                                  ui.ctx().copy_text(text.to_string());
+                                  crate::android_bridge::clipboard_set(text);
+                              }
+                          }
+                          ui.separator();
+                          ui.label(egui::RichText::new("RL: Rules and Learning").strong());
+                          ui.label("Levo Studio is unofficial and not approved by Roblox, so your account could be at risk. A spare account is safer. Only approve sign-in codes you made yourself. Never share your password, API key or AI link. Follow Roblox rules in what you publish.");
+                          ui.label("How to use: Explorer lists your place, Properties edits the selected item, Play tests it. Save before big AI changes. Built on IMO Studio and RuStudio (GPL-3.0).");
+                      });
+                      if ui.button("Close").clicked() {
+                          self.levo_open = false;
+                      }
+                  });
+              }
+
+          """
+          rep('    fn reset_confirm(&mut self, ctx: &egui::Context) {',menu+'    fn reset_confirm(&mut self, ctx: &egui::Context) {')
+          f.write_text(t)
           PY
       - name: Load your signing key
         env:
