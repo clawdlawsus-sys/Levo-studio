@@ -47,8 +47,9 @@ jobs:
           import java.io.*; import java.net.*; import java.security.*;
           public class LockActivity extends Activity {
             SharedPreferences p; LinearLayout v; EditText uni, place, key;
-            public void onCreate(Bundle b){ super.onCreate(b); p=getSharedPreferences("levo",0); if(p.getString("h",null)!=null&&System.currentTimeMillis()-p.getLong("t",0)<43200000L){open(); return;} home(); }
-            void home(){ page("Levo Studio");
+            public void onCreate(Bundle b){ super.onCreate(b); p=getSharedPreferences("levo",0); if(!(this instanceof ToolsActivity)&&in()){open(); return;} home(); }
+            boolean in(){ return p.getBoolean("skip",false)||(p.getString("h",null)!=null&&p.getBoolean("in",false)); }
+            void home(){ if(this instanceof ToolsActivity&&in()){tools(); return;} page("Levo Studio");
               if(p.getString("h",null)!=null){ final String n=p.getString("n",null); EditText who=n==null?null:text("Account name"), pw=box("Levo password",true), code=box("6-digit code",false);
                 button("Log in",()->{ if((n==null||who.getText().toString().trim().equalsIgnoreCase(n))&&hash(pw.getText()+":"+code.getText()).equals(p.getString("h",""))){ if(n!=null)say("Welcome, "+n); open(); } else say("Wrong name, password or code"); });
               } else if(p.getBoolean("skip",false)){ button("Open studio",this::open); button("Create an account",()->{p.edit().remove("skip").apply(); home();});
@@ -59,6 +60,15 @@ jobs:
                   new AlertDialog.Builder(this).setTitle("Your code: "+c).setMessage("Write it down. You need it every time you log in.").setCancelable(false).setPositiveButton("I saved it",(d,w)->home()).show(); });
                 button("Skip account",()->{p.edit().putBoolean("skip",true).apply(); open();}); }
               button("Publish with API key",()->{ if(p.getString("h",null)!=null) say("This uses your own key; nothing is saved"); publish(); }); }
+            void tools(){ page("Levo Tools"); button("Open studio",this::open);
+              String[][] team={{"Builder","You are the Builder. Make detailed multi-part models, each one a named Model inside Workspace/Builder. Do not edit scripts."},
+                {"Scripter","You are the Scripter. Write the game Luau scripts. Read what the Builder made before you use it. Do not move or delete models."},
+                {"Tester","You are the Tester. Play the game, read the Output, and list bugs in TeamNotes. Do not change anything else."}};
+              for(String[] t:team) button("Copy "+t[0]+" AI prompt",()->{ ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(t[0],
+                "You are on a team of AIs working in my Levo Studio place through its connector. First read TeamNotes in ReplicatedStorage (create it if missing) and add what you are about to do. "+t[1])); say("Copied"); });
+              button("Publish with API key",this::publish);
+              if(p.getString("h",null)!=null) button("Log out",()->{p.edit().putBoolean("in",false).apply(); home();});
+              else button("Create an account",()->{p.edit().remove("skip").apply(); home();}); }
             void publish(){ page("Publish to Roblox"); uni=box("Universe ID",false); place=box("Place ID",false); key=box("Open Cloud API key",true);
               button("Choose .rbxl file and publish",()->startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*"),7));
               button("Back",this::home); }
@@ -73,7 +83,7 @@ jobs:
                   int code=c.getResponseCode(); msg=code==200?"Published!":"Roblox said error "+code;
                 }catch(Exception e){msg="Upload failed: "+e.getMessage();}
                 final String m=msg; runOnUiThread(()->say(m)); }).start(); }
-            void open(){ if(p.getString("h",null)!=null&&System.currentTimeMillis()-p.getLong("t",0)>=43200000L)p.edit().putLong("t",System.currentTimeMillis()).apply(); startActivity(new Intent(this,LaunchActivity.class)); finish(); }
+            void open(){ if(p.getString("h",null)!=null)p.edit().putBoolean("in",true).apply(); startActivity(new Intent(this,LaunchActivity.class)); finish(); }
             void page(String t){ v=new LinearLayout(this); v.setOrientation(1); v.setGravity(Gravity.CENTER); v.setPadding(60,60,60,60); v.setBackgroundColor(0xff000000);
               TextView h=new TextView(this); h.setText(t); h.setTextSize(28); h.setTextColor(0xffffee00); h.setGravity(Gravity.CENTER); ImageView logo=new ImageView(this); logo.setImageResource(getApplicationInfo().icon); v.addView(logo,280,280); v.addView(h);
               ScrollView s=new ScrollView(this); s.setFillViewport(true); s.setBackgroundColor(0xff000000); s.addView(v); setContentView(s); }
@@ -85,12 +95,13 @@ jobs:
             static String hash(String s){ try{ return new java.math.BigInteger(1,MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"))).toString(16); }catch(Exception e){throw new RuntimeException(e);} }
           }
           JAVA
+          printf 'package io.github.rippelz.rustudio;\npublic class ToolsActivity extends LockActivity {}\n' > tools/android/java/io/github/rippelz/rustudio/ToolsActivity.java
           python3 - <<'PY'
           import re
           f='tools/android/AndroidManifest.xml'; m=open(f).read()
           m,n=re.subn(r'\s*<intent-filter>\s*<action android:name="android.intent.action.MAIN" />.*?</intent-filter>','',m,count=1,flags=re.S)
           assert n==1,'launcher not found'
-          new='<activity android:name="io.github.rippelz.rustudio.LockActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>\n        '
+          new='<activity android:name="io.github.rippelz.rustudio.LockActivity" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>\n        <activity android:name="io.github.rippelz.rustudio.ToolsActivity" android:label="Levo Tools" android:taskAffinity="io.levo.tools" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>\n        '
           m=m.replace('<activity',new+'<activity',1); open(f,'w').write(m)
           PY
           grep -rliI 'rustudio remake' src crates tools | xargs -r sed -i 's/rustudio remake/IMO remake/Ig'
