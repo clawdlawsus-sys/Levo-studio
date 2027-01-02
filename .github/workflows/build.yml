@@ -59,6 +59,7 @@ jobs:
                   p.edit().putString("n",who.getText().toString().trim()).putString("h",hash(pw.getText()+":"+c)).apply();
                   new AlertDialog.Builder(this).setTitle("Your code: "+c).setMessage("Write it down. You need it every time you log in.").setCancelable(false).setPositiveButton("I saved it",(d,w)->home()).show(); });
                 button("Skip account",()->{p.edit().putBoolean("skip",true).apply(); open();}); }
+              button("RL: Rules & Learning",this::rl);
               button("Publish with API key",()->{ if(p.getString("h",null)!=null) say("This uses your own key; nothing is saved"); publish(); }); }
             void tools(){ page("Levo Tools"); button("Open studio",this::open);
               String[][] team={{"Builder","You are the Builder. Make detailed multi-part models, each one a named Model inside Workspace/Builder. Do not edit scripts."},
@@ -66,9 +67,11 @@ jobs:
                 {"Tester","You are the Tester. Play the game, read the Output, and list bugs in TeamNotes. Do not change anything else."}};
               for(String[] t:team) button("Copy "+t[0]+" AI prompt",()->{ ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(t[0],
                 "You are on a team of AIs working in my Levo Studio place through its connector. First read TeamNotes in ReplicatedStorage (create it if missing) and add what you are about to do. "+t[1])); say("Copied"); });
+              button("RL: Rules & Learning",this::rl);
               button("Publish with API key",this::publish);
               if(p.getString("h",null)!=null) button("Log out",()->{p.edit().putBoolean("in",false).apply(); home();});
               else button("Create an account",()->{p.edit().remove("skip").apply(); home();}); }
+            void rl(){ page("Rules & Learning"); TextView t=new TextView(this); t.setTextColor(-1); t.setTextSize(16); t.setText("RULES\n\nLevo Studio is unofficial. It is not made or approved by Roblox, so signing in could put your account at risk. A spare account is safer.\n\nSigning in with a Quick Login code gives this app full access to that account. Only approve codes you made yourself.\n\nNever share your password, API key, AI link or Bearer code.\n\nFollow the Roblox rules in anything you publish.\n\nLEARNING\n\n1. Open or make a place. Explorer lists everything in it. Properties changes the selected item.\n\n2. Back up your place before big changes.\n\n3. Press Play to test.\n\n4. AI: open MCP Server, turn it on, allow editing, and add the https link as a custom connector. Keep Levo open.\n\n5. Publish: sign in with Roblox, or use Publish with API key.\n\nBuilt on IMO Studio and RuStudio (GPL-3.0)."); v.addView(t); button("Back",this::home); }
             void publish(){ page("Publish to Roblox"); uni=box("Universe ID",false); place=box("Place ID",false); key=box("Open Cloud API key",true);
               button("Choose .rbxl file and publish",()->startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*"),7));
               button("Back",this::home); }
